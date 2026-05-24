@@ -3,6 +3,8 @@
 # to the 'baklava-repo' GitHub Release tag.
 #
 # Manual trigger only — run this when packages change.
+#
+# SETUP REQUIRED: Create a PAT (classic) with 'repo' scope → repo secret 'PAT_TOKEN'
 name: Build Package Repository
 
 on:
@@ -18,14 +20,19 @@ jobs:
       image: archlinux:latest
 
     steps:
+      # Install git first — archlinux:latest doesn't include it
+      - name: Install git
+        run: pacman -Sy --noconfirm git
+
       - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          token: ${{ secrets.PAT_TOKEN || github.token }}
 
       - name: Install build dependencies
         run: |
-          pacman -Sy --noconfirm base-devel git github-cli
+          pacman -S --noconfirm base-devel github-cli
 
       # makepkg refuses to run as root, so we create a non-root builder user
       # with passwordless sudo for dependency installation.
@@ -63,7 +70,7 @@ jobs:
       # workflow downloads these packages at build time.
       - name: Publish packages to GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
         run: |
           # Delete the existing release (if any) so we get a clean slate
           gh release delete baklava-repo --yes \

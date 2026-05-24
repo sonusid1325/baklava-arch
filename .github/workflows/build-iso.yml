@@ -1,5 +1,10 @@
 # Build Baklava Linux ISO on every push/PR to main
 # Uses archlinux:latest container with --privileged for mkarchiso
+#
+# SETUP REQUIRED: Create a Personal Access Token (classic) with 'repo' scope
+# and save it as a repository secret named 'PAT_TOKEN'.
+# This is needed because the submodules (baklava, linux_insatller, dots-hyprland)
+# are private repos. The default GITHUB_TOKEN cannot access them.
 name: Build ISO
 
 on:
@@ -17,15 +22,24 @@ jobs:
       options: --privileged
 
     steps:
+      # Git must be installed BEFORE checkout — archlinux:latest is a minimal
+      # image without git. Without it, actions/checkout falls back to the
+      # GitHub REST API which does NOT support submodules.
+      - name: Install git
+        run: pacman -Sy --noconfirm git
+
       - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          # PAT_TOKEN is needed to clone private submodules on the same account.
+          # Falls back to the default GITHUB_TOKEN if the secret isn't set.
+          token: ${{ secrets.PAT_TOKEN || github.token }}
 
       - name: Install build dependencies
         run: |
-          pacman -Sy --noconfirm \
-            archiso go git base-devel \
+          pacman -S --noconfirm \
+            archiso go base-devel \
             dosfstools squashfs-tools libisoburn mtools \
             github-cli
 
@@ -40,7 +54,7 @@ jobs:
       # If the release doesn't exist yet (first run), warn and continue.
       - name: Download baklava-repo packages
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
         run: |
           mkdir -p baklava-repo
           gh release download baklava-repo \
