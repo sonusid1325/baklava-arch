@@ -1,0 +1,108 @@
+# Release Baklava Linux ISO when a version tag (v*) is pushed.
+# Two-job approach:
+#   1. 'build' — runs in a privileged archlinux container to produce the ISO
+#   2. 'release' — runs on ubuntu-latest to create the GitHub Release
+#      (softprops/action-gh-release needs Node.js, unavailable in the arch container)
+name: Release ISO
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  # ── Job 1: Build the ISO inside Arch Linux ─────────────────────────
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --privileged
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          pacman -Sy --noconfirm \
+            archiso go git base-devel \
+            dosfstools squashfs-tools libisoburn mtools \
+            github-cli
+
+      - name: Read VERSION file
+        run: |
+          VERSION=$(cat VERSION)
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "Building Baklava Linux version: ${VERSION}"
+
+      - name: Download baklava-repo packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p baklava-repo
+          gh release download baklava-repo \
+            --dir baklava-repo/ \
+            --repo ${{ github.repository }} || {
+            echo "::warning::baklava-repo release not found — skipping package download"
+          }
+
+      - name: Build Go TUI installer
+        run: |
+          cd linux_insatller
+          go build -o ../baklava/airootfs/usr/local/bin/baklava-installer .
+
+      - name: Build ISO with mkarchiso
+        run: make -C baklava iso
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd baklava/out
+          sha256sum *.iso > SHA256SUMS
+
+      # Upload as a workflow artifact so the 'release' job can pick it up
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: baklava-iso-${{ env.VERSION }}
+          path: |
+            baklava/out/*.iso
+            baklava/out/SHA256SUMS
+
+  # ── Job 2: Create GitHub Release on ubuntu-latest ──────────────────
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Read VERSION from tag
+        run: |
+          # Extract version from the tag ref (e.g. refs/tags/v2026.05.24 → v2026.05.24)
+          echo "VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+
+      - name: Download ISO artifact
+        uses: actions/download-artifact@v4
+        with:
+          # Pattern matches the artifact uploaded by the build job.
+          # We don't know the exact VERSION here, so download all artifacts.
+          pattern: baklava-iso-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/*.iso
+            release-assets/SHA256SUMS
+          generate_release_notes: true
+          name: 'Baklava Linux ${{ github.ref_name }}'
+          body: |
+            Baklava Linux release ${{ github.ref_name }}
+
+            Download the ISO and verify with the SHA256SUMS file.
+          draft: false

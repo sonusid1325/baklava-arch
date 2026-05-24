@@ -1,0 +1,82 @@
+# Build the baklava-repo pacman package repository from the meta-package
+# PKGBUILDs in dots-hyprland/sdata/dist-arch/baklava-* and upload them
+# to the 'baklava-repo' GitHub Release tag.
+#
+# Manual trigger only — run this when packages change.
+name: Build Package Repository
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          pacman -Sy --noconfirm base-devel git github-cli
+
+      # makepkg refuses to run as root, so we create a non-root builder user
+      # with passwordless sudo for dependency installation.
+      - name: Create non-root build user
+        run: |
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
+          chown -R builder:builder .
+
+      # Iterate over every baklava-* PKGBUILD directory and build packages.
+      # Each built .pkg.tar.zst is collected into a flat repo/ directory.
+      - name: Build meta-packages
+        run: |
+          mkdir -p repo
+          for pkgdir in dots-hyprland/sdata/dist-arch/baklava-*/; do
+            if [ -f "${pkgdir}/PKGBUILD" ]; then
+              echo "::group::Building ${pkgdir}"
+              # Run makepkg as builder; -s installs deps, -f forces rebuild
+              su - builder -c "cd $(pwd)/${pkgdir} && makepkg -sf --noconfirm"
+              # Move built packages to the repo directory
+              cp "${pkgdir}"/*.pkg.tar.zst repo/ 2>/dev/null || true
+              echo "::endgroup::"
+            fi
+          done
+          echo "Built packages:"
+          ls -lh repo/
+
+      # Generate the pacman repository database files
+      - name: Create pacman repository database
+        run: |
+          repo-add repo/baklava-repo.db.tar.gz repo/*.pkg.tar.zst
+
+      # Upload everything to a GitHub Release tagged 'baklava-repo'.
+      # This acts as a lightweight package hosting solution — the build-iso
+      # workflow downloads these packages at build time.
+      - name: Publish packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Delete the existing release (if any) so we get a clean slate
+          gh release delete baklava-repo --yes \
+            --repo ${{ github.repository }} || true
+
+          # Also delete the tag so it can be recreated at HEAD
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/baklava-repo" || true
+
+          # Create a fresh release with all repo files
+          gh release create baklava-repo \
+            repo/*.pkg.tar.zst \
+            repo/baklava-repo.db* \
+            repo/baklava-repo.files* \
+            --title 'Package Repository' \
+            --notes 'Prebuilt baklava packages for the installer' \
+            --repo ${{ github.repository }}

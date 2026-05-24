@@ -1,0 +1,15 @@
+# Build artifacts
+baklava/work/
+baklava/out/
+*.qcow2
+*.iso
+
+# Prebuilt repo (hosted on GitHub Releases, not in git)
+baklava-repo/
+
+# OS / editor
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/

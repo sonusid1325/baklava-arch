@@ -1,0 +1,9 @@
+[submodule "baklava"]
+	path = baklava
+	url = https://github.com/sonusid1325/baklava
+[submodule "linux_insatller"]
+	path = linux_insatller
+	url = https://github.com/sonusid1325/BaklavaInstaller.git
+[submodule "dots-hyprland"]
+	path = dots-hyprland
+	url = https://github.com/sonusid1325/dots-hyprland.git
