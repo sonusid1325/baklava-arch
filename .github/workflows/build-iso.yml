@@ -66,7 +66,7 @@ jobs:
       - name: Build Go TUI installer
         run: |
           cd linux_insatller
-          go build -o ../baklava/airootfs/usr/local/bin/baklava-installer .
+          go build -buildvcs=false -o ../baklava/airootfs/usr/local/bin/baklava-installer .
 
       - name: Build ISO with mkarchiso
         run: make -C baklava iso

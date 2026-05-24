@@ -28,7 +28,7 @@ init: ## Initialize / update git submodules
 installer: ## Build the Go TUI installer
 	@echo "==> Building installer ($(INSTALLER_DIR))..."
 	@mkdir -p $(dir $(INSTALLER_BIN))
-	cd $(INSTALLER_DIR) && go build -o $(INSTALLER_BIN) .
+	cd $(INSTALLER_DIR) && go build -buildvcs=false -o $(INSTALLER_BIN) .
 	@echo "==> Installer built: $(INSTALLER_BIN)"
 
 # ─── Download prebuilt packages ──────────────────────────────────────────────
